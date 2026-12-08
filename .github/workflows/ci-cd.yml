@@ -1,0 +1,76 @@
+name: CI/CD Pipeline (Test -> Docker -> Local K3s)
+
+on:
+  push:
+    branches: [ "main", "develop" ]
+  pull_request:
+    branches: [ "main", "develop" ]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: pytest
+
+  build-docker:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.TAG }}
+      manifest: ${{ steps.meta.outputs.MANIFEST }}
+      deploy_name: ${{ steps.meta.outputs.DEPLOY }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login ke GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tentukan Tag Environment
+        id: meta
+        run: |
+          if [ "${{ github.ref }}" == "refs/heads/main" ]; then
+            echo "TAG=latest" >> $GITHUB_OUTPUT
+            echo "MANIFEST=k8s/production.yaml" >> $GITHUB_OUTPUT
+            echo "DEPLOY=api-production" >> $GITHUB_OUTPUT
+          else
+            echo "TAG=staging" >> $GITHUB_OUTPUT
+            echo "MANIFEST=k8s/staging.yaml" >> $GITHUB_OUTPUT
+            echo "DEPLOY=api-staging" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build dan Push Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.TAG }}
+
+  deploy-k3s:
+    needs: build-docker
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy & Restart Pod di K3s Lokal
+        run: |
+          kubectl apply -f ${{ needs.build-docker.outputs.manifest }}
+          kubectl rollout restart deployment/${{ needs.build-docker.outputs.deploy_name }}
+          kubectl rollout status deployment/${{ needs.build-docker.outputs.deploy_name }}
