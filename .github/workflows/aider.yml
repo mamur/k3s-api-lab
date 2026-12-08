@@ -42,18 +42,27 @@ jobs:
           git config user.email "aider-bot@https://github.com"
 
           if [ -n "$COMMENT_BODY" ]; then
-            PROMPT="$COMMENT_BODY"
+            RAW_PROMPT="$COMMENT_BODY"
           else
-            PROMPT="$ISSUE_BODY"
+            RAW_PROMPT="$ISSUE_BODY"
           fi
 
-          if ! aider --model gemini/gemini-3.1-pro-preview --yes-always --no-auto-commits --message "$PROMPT"; then
-            echo "Gemini gagal atau limit, beralih ke Groq..."
-            if ! aider --model groq/openai/gpt-oss-120b --yes-always --no-auto-commits --message "$PROMPT"; then
-              echo "Groq gagal atau limit, beralih ke OpenRouter..."
-              aider --model openrouter/openrouter/free --yes-always --no-auto-commits --message "$PROMPT"
+          # Hapus awalan /ai-fix agar tidak dianggap slash-command oleh Aider
+          PROMPT=$(echo "$RAW_PROMPT" | sed 's|/ai-fix||g' | xargs)
+          echo "Instruksi bersih untuk AI: $PROMPT"
+
+          FILES="app/main.py tests/test_main.py"
+
+          if ! aider --model gemini/gemini-3.1-pro-preview --yes-always --no-auto-commits --message "$PROMPT" $FILES; then
+            echo "Gemini gagal, beralih ke Groq..."
+            if ! aider --model groq/openai/gpt-oss-120b --yes-always --no-auto-commits --message "$PROMPT" $FILES; then
+              echo "Groq gagal, beralih ke OpenRouter..."
+              aider --model openrouter/openrouter/free --yes-always --no-auto-commits --message "$PROMPT" $FILES
             fi
           fi
+
+          git status
+          git diff
 
       - name: Buat Pull Request Perbaikan
         uses: peter-evans/create-pull-request@v6
@@ -62,5 +71,4 @@ jobs:
           title: "🤖 Aider Auto-Fix (#${{ github.event.issue.number }})"
           body: |
             Perbaikan kode otomatis dibuat oleh **Aider** berdasarkan perintah `/ai-fix` pada #${{ github.event.issue.number }}.
-            Silakan periksa perubahan (*Files changed*) sebelum melakukan *Merge*.
           branch: aider-fix-${{ github.event.issue.number }}
