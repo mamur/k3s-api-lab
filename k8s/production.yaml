@@ -20,6 +20,8 @@ spec:
           env:
             - name: APP_ENV
               value: "production"
+            - name: DATABASE_URL
+              value: "mysql+pymysql://root:rootpass123@api-mysql-svc:3306/k3s_lab_db"
           ports:
             - containerPort: 8000
 ---
