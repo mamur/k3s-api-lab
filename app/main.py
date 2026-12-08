@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy import create_engine, Column, Integer, String, Float
 from sqlalchemy.orm import sessionmaker, declarative_base, Session
 
-app = FastAPI(title="K3s DevOps Lab API + MySQL")
+app = FastAPI(title="K3s DevOps Lab API + MySQL&)
 ENV_NAME = os.getenv("APP_ENV", "development")
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./test.db")
 
