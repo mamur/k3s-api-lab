@@ -1,0 +1,122 @@
+name: AI Auto Code Review (Groq / Gemini / OpenRouter)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ai-code-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ambil Perubahan Kode (Git Diff)
+        run: |
+          git diff origin/${{ github.base_ref }}...HEAD -- ':!*.lock' ':!package-lock.json' > pr_diff.txt
+          head -c 25000 pr_diff.txt > pr_diff_trimmed.txt
+
+      - name: Jalankan AI Review (Groq -> Gemini Flash -> OpenRouter)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, json, urllib.request
+
+          with open("pr_diff_trimmed.txt", "r", encoding="utf-8", errors="ignore") as f:
+              diff_text = f.read()
+
+          if not diff_text.strip():
+              with open("review.md", "w", encoding="utf-8") as out:
+                  out.write("Tidak ada perubahan kode yang perlu di-review.")
+              exit(0)
+
+          prompt = (
+              "Kamu adalah Senior Software Engineer & DevSecOps Reviewer. "
+              "Lakukan code review yang terstruktur, tajam, dan ringkas dalam Bahasa Indonesia "
+              "terhadap perubahan kode (git diff) di bawah ini.\n\n"
+              "Format output:\n"
+              "1. **Ringkasan Perubahan**\n"
+              "2. **Potensi Bug & Keamanan** (jika ada)\n"
+              "3. **Saran Perbaikan Kode** (berikan snippet singkat jika perlu)\n"
+              "4. **Kesimpulan** (Layak Merge / Perlu Revisi)\n\n"
+              "--- GIT DIFF ---\n" + diff_text
+          )
+
+          def call_openai_compatible(url, api_key, model):
+              headers = {
+                  "Authorization": f"Bearer {api_key}",
+                  "Content-Type": "application/json"
+              }
+              data = json.dumps({
+                  "model": model,
+                  "messages": [{"role": "user", "content": prompt}],
+                  "temperature": 0.2
+              }).encode("utf-8")
+              req = urllib.request.Request(url, data=data, headers=headers)
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  res = json.loads(resp.read().decode("utf-8"))
+                  return res["choices"][0]["message"]["content"]
+
+          def call_gemini(api_key):
+              url = f"https://googleapis.com{api_key}"
+              headers = {"Content-Type": "application/json"}
+              data = json.dumps({
+                  "contents": [{"parts": [{"text": prompt}]}]
+              }).encode("utf-8")
+              req = urllib.request.Request(url, data=data, headers=headers)
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  res = json.loads(resp.read().decode("utf-8"))
+                  return res["candidates"][0]["content"]["parts"][0]["text"]
+
+          result = None
+          provider_used = ""
+
+          # 1. Utama: Groq (GPT-OSS 120B - Cepat & Gratis)
+          try:
+              result = call_openai_compatible(
+                  "https://groq.com",
+                  os.environ["GROQ_API_KEY"],
+                  "openai/gpt-oss-120b"
+              )
+              provider_used = "Groq (openai/gpt-oss-120b)"
+          except Exception as e1:
+              print("Groq gagal, beralih ke Gemini 2.5 Flash:", e1)
+              # 2. Cadangan 1: Gemini 2.5 Flash
+              try:
+                  result = call_gemini(os.environ["GEMINI_API_KEY"])
+                  provider_used = "Google Gemini 2.5 Flash"
+              except Exception as e2:
+                  print("Gemini gagal, beralih ke OpenRouter:", e2)
+                  # 3. Cadangan 2: OpenRouter Free
+                  result = call_openai_compatible(
+                      "https://openrouter.ai",
+                      os.environ["OPENROUTER_API_KEY"],
+                      "openrouter/free"
+                  )
+                  provider_used = "OpenRouter (Free)"
+
+          with open("review.md", "w", encoding="utf-8") as out:
+              out.write(f"### 🤖 AI Code Review (`{provider_used}`)\n\n{result}")
+          PYEOF
+
+      - name: Kirim Komentar Review ke Pull Request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('review.md', 'utf8');
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
