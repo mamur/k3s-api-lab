@@ -1,4 +1,4 @@
-name: Aider Auto-Fix (Gemini / Groq / OpenRouter)
+name: Aider Auto-Fix (Groq / Gemini Flash / OpenRouter)
 
 on:
   issues:
@@ -30,7 +30,7 @@ jobs:
           python-version: '3.11'
       - run: pip install aider-chat
 
-      - name: Jalankan Aider (Gemini -> Groq -> OpenRouter)
+      - name: Jalankan Aider (Groq -> Gemini Flash -> OpenRouter)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -47,18 +47,22 @@ jobs:
             RAW_PROMPT="$ISSUE_BODY"
           fi
 
-          # Hapus awalan /ai-fix agar tidak dianggap slash-command oleh Aider
           PROMPT=$(echo "$RAW_PROMPT" | sed 's|/ai-fix||g' | xargs)
-          echo "Instruksi bersih untuk AI: $PROMPT"
-
           FILES="app/main.py tests/test_main.py"
 
-          if ! aider --model gemini/gemini-3.1-pro-preview --yes-always --no-auto-commits --message "$PROMPT" $FILES; then
-            echo "Gemini gagal, beralih ke Groq..."
-            if ! aider --model groq/openai/gpt-oss-120b --yes-always --no-auto-commits --message "$PROMPT" $FILES; then
-              echo "Groq gagal, beralih ke OpenRouter..."
-              aider --model openrouter/openrouter/free --yes-always --no-auto-commits --message "$PROMPT" $FILES
-            fi
+          # 1. Coba Groq terlebih dahulu (Cepat & Kuota Besar)
+          aider --model groq/openai/gpt-oss-120b --yes-always --no-auto-commits --message "$PROMPT" $FILES || true
+
+          # 2. Jika belum ada perubahan file, coba Gemini 2.5 Flash
+          if git diff --quiet; then
+            echo "Groq belum mengubah file, beralih ke Gemini 2.5 Flash..."
+            aider --model gemini/gemini-2.5-flash --yes-always --no-auto-commits --message "$PROMPT" $FILES || true
+          fi
+
+          # 3. Jika masih belum ada perubahan file, coba OpenRouter Free
+          if git diff --quiet; then
+            echo "Gemini Flash belum mengubah file, beralih ke OpenRouter..."
+            aider --model openrouter/openrouter/free --yes-always --no-auto-commits --message "$PROMPT" $FILES || true
           fi
 
           git status
