@@ -71,6 +71,7 @@ jobs:
 
       - name: Deploy & Restart Pod di K3s Lokal
         run: |
+          kubectl apply --validate=false -f k8s/mysql.yaml
           kubectl apply --validate=false -f ${{ needs.build-docker.outputs.manifest }}
           kubectl rollout restart deployment/${{ needs.build-docker.outputs.deploy_name }}
           kubectl rollout status --timeout=90s deployment/${{ needs.build-docker.outputs.deploy_name }}
