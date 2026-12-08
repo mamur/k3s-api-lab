@@ -25,7 +25,10 @@ def calculate_discount(item_id: int, discount_percent: float):
     if item_id not in items_db:
         raise HTTPException(status_code=404, detail="Item tidak ditemukan")
     
-    # SIMULASI BUG: Belum ada validasi jika discount_percent < 0 atau > 100
+    # Validate discount percent
+    if discount_percent < 0 or discount_percent > 100:
+        raise HTTPException(status_code=400, detail="Invalid discount percent")
+    
     price = items_db[item_id]["price"]
     final_price = price - (price * (discount_percent / 100))
     return {"id": item_id, "final_price": final_price}

@@ -54,7 +54,8 @@ jobs:
           def call_openai_compatible(url, api_key, model):
               headers = {
                   "Authorization": f"Bearer {api_key}",
-                  "Content-Type": "application/json"
+                  "Content-Type": "application/json",
+                  "User-Agent": "GitHub-Actions-Reviewer"
               }
               data = json.dumps({
                   "model": model,
@@ -67,7 +68,9 @@ jobs:
                   return res["choices"][0]["message"]["content"]
 
           def call_gemini(api_key):
-              url = f"https://googleapis.com{api_key}"
+              host = "https://googleapis.com"
+              path = "/v1beta/models/gemini-2.5-flash:generateContent"
+              url = f"https://{host}{path}?key={api_key}"
               headers = {"Content-Type": "application/json"}
               data = json.dumps({
                   "contents": [{"parts": [{"text": prompt}]}]
@@ -80,10 +83,11 @@ jobs:
           result = None
           provider_used = ""
 
-          # 1. Utama: Groq (GPT-OSS 120B - Cepat & Gratis)
+          # 1. Utama: Groq
           try:
+              groq_url = "https://" + "https://groq.com" + "/openai/v1/chat/completions"
               result = call_openai_compatible(
-                  "https://groq.com",
+                  groq_url,
                   os.environ["GROQ_API_KEY"],
                   "openai/gpt-oss-120b"
               )
@@ -97,8 +101,9 @@ jobs:
               except Exception as e2:
                   print("Gemini gagal, beralih ke OpenRouter:", e2)
                   # 3. Cadangan 2: OpenRouter Free
+                  or_url = "https://" + "openrouter.ai" + "/api/v1/chat/completions"
                   result = call_openai_compatible(
-                      "https://openrouter.ai",
+                      or_url,
                       os.environ["OPENROUTER_API_KEY"],
                       "openrouter/free"
                   )
